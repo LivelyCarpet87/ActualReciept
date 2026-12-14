@@ -1,0 +1,45 @@
+{
+  "name": "next-app",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/launch.mjs dev",
+    "dev:next": "next dev",
+    "build": "next build",
+    "start": "node scripts/launch.mjs start",
+    "lint": "eslint",
+    "worker": "node --env-file=.env.local scripts/parse-worker.mjs"
+  },
+  "dependencies": {
+    "@actual-app/api": "^26.11.0",
+    "@ai-sdk/openai-compatible": "^3.0.87",
+    "@heroicons/react": "^2.2.0",
+    "@mantine/core": "^9.7.5",
+    "@mantine/form": "^9.7.5",
+    "@mantine/hooks": "^9.7.5",
+    "ai": "^7.0.165",
+    "better-sqlite3": "^13.0.3",
+    "mathjs": "^15.2.0",
+    "next": "16.4.5",
+    "next-auth": "^4.24.15",
+    "openai": "^7.53.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-markdown": "^10.1.0",
+    "sharp": "^0.35.5",
+    "swr": "^2.5.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "^4",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.4.5",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  }
+}

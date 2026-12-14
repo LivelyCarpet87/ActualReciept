@@ -1,0 +1,15 @@
+import db from '@/lib/db';
+import type { ReceiptDetail } from '@/lib/types';
+
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const row = db.prepare(`
+    SELECT r.id, r.filename, r.status, r.parsed_data, r.merchant, r.date, r.path,
+           (SELECT reasoning_content FROM model_streams WHERE receipt_id = r.id ORDER BY updated_at DESC LIMIT 1) AS reasoning_content,
+          (SELECT error FROM jobs WHERE receipt_id = r.id ORDER BY updated_at DESC LIMIT 1) AS last_error,
+          (SELECT attempts FROM jobs WHERE receipt_id = r.id ORDER BY updated_at DESC LIMIT 1) AS last_attempts
+    FROM receipts r WHERE r.id = ?
+  `).get(id) as ReceiptDetail | undefined;
+  if (!row) return new Response('Not found', { status: 404 });
+  return Response.json(row);
+}
