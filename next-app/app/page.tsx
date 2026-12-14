@@ -10,9 +10,7 @@ import {
   FileInput,
   Text,
   Stack,
-  Loader,
   Table,
-  Badge,
   Modal,
   ActionIcon,
   Tooltip,
@@ -20,20 +18,11 @@ import {
 import { ArrowRightIcon, TrashIcon } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
 import { SiteNav } from '@/components/SiteNav';
+import { StatusBadge } from '@/components/StatusBadge';
 import type { ReceiptListItem } from '@/lib/types';
 import useSWR from 'swr';
 
 const fetcher = (url: string) => fetch(url).then(r => r.json());
-
-// One color per receipt lifecycle status so the table scans at a glance.
-const STATUS_COLORS: Record<string, string> = {
-  uploaded: 'blue',
-  parsing: 'yellow',
-  parsed: 'green',
-  failed: 'red',
-  archived: 'gray',
-  deleted: 'dark',
-};
 
 function formatWhen(s: string): string {
   const t = s.trim();
@@ -60,22 +49,25 @@ function transactionLabel(r: ReceiptListItem): string {
 
 export default function HomePage() {
   const [file, setFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
   const [status, setStatus] = useState('');
   const [delTarget, setDelTarget] = useState<string | null>(null);
+  // Which upload button is in flight, so only that one shows its loader.
+  const [uploadMode, setUploadMode] = useState<'' | 'upload' | 'parse'>('');
   const router = useRouter();
   // Live list: the worker flips receipt status in the background while this page is open.
   const { data: rows = [], mutate } = useSWR<ReceiptListItem[]>('/api/receipts', fetcher, { refreshInterval: 30000 });
 
-  const upload = async () => {
+  // mode 'upload' stores the image only; 'parse' also enqueues a vision-model job.
+  const upload = async (mode: 'upload' | 'parse') => {
     if (!file) {
       setStatus('No file selected');
       return;
     }
     const fd = new FormData();
     fd.append('file', file);
-    setUploading(true);
-    setStatus('Uploading...');
+    fd.append('parse', mode === 'parse' ? '1' : '0');
+    setUploadMode(mode);
+    setStatus(mode === 'parse' ? 'Uploading and queueing parse...' : 'Uploading...');
     try {
       const res = await fetch('/api/upload', { method: 'POST', body: fd });
       if (!res.ok) throw new Error(`Upload failed ${res.status}`);
@@ -83,11 +75,11 @@ export default function HomePage() {
       setStatus(data.existing ? 'Uploaded (existing)' : 'Uploaded');
       setFile(null);
       mutate();
-      router.push(`/receipts/${data.receiptId}`);
+      if (mode === 'parse') router.push(`/receipts/${data.receiptId}`);
     } catch (e) {
       setStatus('Upload error: ' + (e as Error).message);
     } finally {
-      setUploading(false);
+      setUploadMode('');
     }
   };
 
@@ -129,9 +121,14 @@ export default function HomePage() {
                 <Title order={5}>Upload new receipt</Title>
                 <Group align="flex-end">
                   <FileInput label="Receipt image" accept="image/*" value={file} onChange={setFile} className="w-full sm:flex-1" />
-                  <Button onClick={upload} leftSection={uploading ? <Loader size={16} /> : undefined} disabled={uploading || !file} className="w-full sm:w-auto">
-                    Upload
-                  </Button>
+                  <Group gap="xs" className="w-full sm:w-auto">
+                    <Button variant="light" onClick={() => upload('upload')} loading={uploadMode === 'upload'} disabled={!!uploadMode || !file} className="w-full sm:w-auto">
+                      Upload
+                    </Button>
+                    <Button onClick={() => upload('parse')} loading={uploadMode === 'parse'} disabled={!!uploadMode || !file} className="w-full sm:w-auto">
+                      Parse
+                    </Button>
+                  </Group>
                 </Group>
                 {status && <Text size="sm" c="dimmed">{status}</Text>}
               </Stack>
@@ -148,7 +145,7 @@ export default function HomePage() {
                         <Text fw={500} className="break-words">{transactionLabel(r)}</Text>
                         <Group justify="space-between" gap="xs">
                           <Group gap="xs">
-                            <Badge color={STATUS_COLORS[r.status] ?? 'gray'} variant="light">{r.status}</Badge>
+                            <StatusBadge status={r.status} />
                             <Text size="sm" c="dimmed">{new Date(r.uploaded_at).toLocaleString()}</Text>
                           </Group>
                           {actions(r)}
@@ -174,7 +171,7 @@ export default function HomePage() {
                     <Table.Tr key={r.id}>
                       <Table.Td>{transactionLabel(r)}</Table.Td>
                       <Table.Td>{new Date(r.uploaded_at).toLocaleString()}</Table.Td>
-                      <Table.Td><Badge color={STATUS_COLORS[r.status] ?? 'gray'} variant="light">{r.status}</Badge></Table.Td>
+                      <Table.Td><StatusBadge status={r.status} /></Table.Td>
                       <Table.Td>{actions(r)}</Table.Td>
                     </Table.Tr>
                   ))}

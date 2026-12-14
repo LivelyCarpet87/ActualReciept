@@ -5,6 +5,7 @@ import { AppShell, Container, Title, Stack, Select, TextInput, Button, Group, Ta
 
 import type { AliasRow, Entity } from '@/lib/types';
 import { SiteNav } from '@/components/SiteNav';
+import { StaleEntitiesBanner } from '@/components/StaleEntitiesBanner';
 
 const fetcher = (url: string) => fetch(url).then(r => r.json());
 
@@ -24,7 +25,7 @@ export default function AliasesPage() {
 
   // Shared SWR keys poll each endpoint while this page is open.
   const { data, mutate } = useSWR('/api/aliases', fetcher, { refreshInterval: 30000 });
-  const { data: entities } = useSWR<{ payees: Entity[]; accounts: Entity[]; categories: Entity[] }>('/api/actual/entities', fetcher, { refreshInterval: 60000 });
+  const { data: entities } = useSWR<{ payees: Entity[]; accounts: Entity[]; categories: Entity[]; updatedAt: number }>('/api/actual/entities', fetcher, { refreshInterval: 60000 });
 
   // Off-budget entities are not part of the budget; hide them from the picker.
   // Actual mirrors every account into the payee list as a transfer payee, so
@@ -74,6 +75,7 @@ export default function AliasesPage() {
         <Container size="md">
           <Title order={3} mb="md">Aliases</Title>
           <Stack gap="md">
+            <StaleEntitiesBanner updatedAt={entities?.updatedAt || 0} />
             <Paper p="md" withBorder>
               <Group gap="xs">
                 <Select

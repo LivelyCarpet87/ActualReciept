@@ -9,7 +9,8 @@
     "build": "next build",
     "start": "node scripts/launch.mjs start",
     "lint": "eslint",
-    "worker": "node --env-file=.env.local scripts/parse-worker.mjs"
+    "worker": "node --env-file=.env.local scripts/parse-worker.mjs",
+  "worker:actual": "node --env-file=.env.local scripts/actual-worker.mjs"
   },
   "dependencies": {
     "@actual-app/api": "^26.11.0",

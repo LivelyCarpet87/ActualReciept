@@ -14,6 +14,8 @@ export async function POST(req: NextRequest) {
   const buf = Buffer.from(await file.arrayBuffer());
   const hash = createHash('sha256').update(buf).digest('hex');
   const id = hash;
+  // '1' enqueues a vision-model parse job; anything else stores the image only.
+  const parseWanted = form.get('parse') === '1';
  const existing = db.prepare('SELECT id FROM receipts WHERE id = ?').get(id);
  if (existing) {
    return NextResponse.json({ receiptId: id, existing: true });
@@ -26,6 +28,7 @@ export async function POST(req: NextRequest) {
   await writeFile(path, buf);
   const now = new Date().toISOString();
   db.prepare('INSERT INTO receipts (id, filename, path, uploaded_at, status) VALUES (?, ?, ?, ?, ?)').run(id, filename, path, now, 'uploaded');
+  if (!parseWanted) return NextResponse.json({ receiptId: id });
   const jobId = randomUUID();
   db.prepare('INSERT INTO jobs (id, receipt_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(jobId, id, 'pending', now, now);
   return NextResponse.json({ receiptId: id, jobId });

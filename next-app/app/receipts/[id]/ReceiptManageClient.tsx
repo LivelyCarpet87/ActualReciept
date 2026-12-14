@@ -14,11 +14,27 @@ import {
   Divider,
   Table,
   Accordion,
-  Modal
+  Modal,
+  Badge,
+  Title,
+  ActionIcon
 } from '@mantine/core';
 // Grid layout is done with Tailwind classes (grid-cols) for mobile stacking.
 import type { Entity } from '@/lib/types';
 import { SiteNav } from '@/components/SiteNav';
+import { StatusBadge } from '@/components/StatusBadge';
+import { StaleEntitiesBanner } from '@/components/StaleEntitiesBanner';
+import { ArrowLeftIcon } from '@heroicons/react/24/outline';
+
+const SUB_COLORS: Record<string, string> = {
+  pending: 'gray',
+  submitting: 'blue',
+  submitted: 'green',
+  dry_run_submitted: 'teal',
+  error: 'red',
+  unknown: 'orange',
+  cancelled: 'gray',
+};
 import { useRouter } from 'next/navigation';
 import type { Parsed } from '@/lib/parseCommon';
 import useSWR from 'swr';
@@ -34,10 +50,12 @@ export default function ReceiptManagePage({ receiptId }: { receiptId: string }) 
   const [loading, setLoading] = useState(false);
   const [thoughts, setThoughts] = useState('');
   const [delOpen, setDelOpen] = useState(false);
+  const [entitiesAt, setEntitiesAt] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     fetch(`/api/actual/entities`).then(r=>r.json()).then(data=>{
+      setEntitiesAt(data.updatedAt || 0);
       const accounts:Record<string,string> = {};
       const payees:Record<string,string> = {};
       const categories:Record<string,string> = {};
@@ -77,6 +95,12 @@ export default function ReceiptManagePage({ receiptId }: { receiptId: string }) 
   const hasParsed = !!parsed;
   // Submitted to Actual = terminal state; no further parse/submit allowed.
   const submitted = status === 'archived';
+  const submissions: { id: string; status: string; parent_id: string | null; error: string | null }[] = receipt?.submissions || [];
+  const inflightSub = submissions.some(s => s.status === 'pending' || s.status === 'submitting');
+  const resolveSubmission = async (subId: string, action: string) => {
+    await fetch(`/api/submissions/${subId}/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
+    mutate();
+  };
 
   const streamParse = useCallback(async (url: string, body: Record<string, string>) => {
     setLoading(true);
@@ -165,10 +189,21 @@ export default function ReceiptManagePage({ receiptId }: { receiptId: string }) 
 
   return (
     <AppShell header={{height:60}} padding="md">
-      <SiteNav title={displayTitle} status={status} />
+      <SiteNav />
       <AppShell.Main>
         <Container size="md" mx="auto">
           <Stack gap="md">
+            {/* Page identity lives in the body, not the navbar, so the header stays fixed. */}
+            <Group justify="space-between" wrap="nowrap">
+              <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+                <ActionIcon variant="subtle" aria-label="Back to receipt list" onClick={() => router.push('/')}>
+                  <ArrowLeftIcon style={{ width: 20, height: 20 }} />
+                </ActionIcon>
+                <Title order={3} className="truncate">{displayTitle}</Title>
+              </Group>
+              {status ? <StatusBadge status={status} /> : null}
+            </Group>
+            <StaleEntitiesBanner updatedAt={entitiesAt} />
             <Paper p="md" withBorder>
               <Stack gap="sm">
                 <Text fw={500}>{sectionTitle}</Text>
@@ -269,8 +304,31 @@ export default function ReceiptManagePage({ receiptId }: { receiptId: string }) 
               </Accordion>
             </Paper>
 
+            {submissions.length > 0 && (
+              <Paper p="md" withBorder>
+                <Stack gap="sm">
+                  <Text fw={500}>Submissions</Text>
+                  {submissions.map(s => (
+                    <Group key={s.id} justify="apart" wrap="nowrap">
+                      <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+                        <Badge color={SUB_COLORS[s.status] || 'gray'}>{s.status}</Badge>
+                        {s.error ? <Text c="red" size="sm" lineClamp={2}>{s.error}</Text> : null}
+                        {s.parent_id ? <Text c="dimmed" size="sm">parent {s.parent_id}</Text> : null}
+                      </Group>
+                      {(s.status === 'unknown' || s.status === 'error') && (
+                        <Group gap="xs" wrap="nowrap">
+                          <Button size="xs" onClick={() => resolveSubmission(s.id, 'retry')}>Retry</Button>
+                          <Button size="xs" variant="light" onClick={() => resolveSubmission(s.id, 'mark_submitted')}>Mark submitted</Button>
+                          <Button size="xs" color="red" variant="light" onClick={() => resolveSubmission(s.id, 'cancel')}>Cancel</Button>
+                        </Group>
+                      )}
+                    </Group>
+                  ))}
+                </Stack>
+              </Paper>
+            )}
             <Group justify="flex-end" className="max-sm:flex-col">
-              <Button color="green" onClick={approve} loading={loading} disabled={!hasParsed || isParsing || submitted}>Submit to Actual</Button>
+              <Button color="green" onClick={approve} loading={loading} disabled={!hasParsed || isParsing || submitted || inflightSub}>Submit to Actual</Button>
               <Button color="red" variant="light" onClick={() => setDelOpen(true)} disabled={isParsing}>Delete</Button>
             </Group>
             <Modal opened={delOpen} onClose={() => setDelOpen(false)} title="Delete receipt" centered>

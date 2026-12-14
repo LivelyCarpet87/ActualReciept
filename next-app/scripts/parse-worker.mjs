@@ -61,7 +61,8 @@ async function processJob(job) {
     const row = db.prepare(`SELECT path, parsed_data FROM receipts WHERE id = ?`).get(receipt_id);
     if (!row) throw new Error(`receipt ${receipt_id} missing`);
     const buf = await readFile(row.path);
-    const resized = await sharp(buf).resize({ width: 1900, height: 1900, fit: 'inside' }).jpeg({ quality: 85 }).toBuffer();
+    // rotate() applies EXIF orientation (phone photos ship rotated) before resize.
+    const resized = await sharp(buf).rotate().resize({ width: 1900, height: 1900, fit: 'inside' }).jpeg({ quality: 85 }).toBuffer();
     const b64 = resized.toString('base64');
     const ctx = await getBudgetContext();
     if (!ctx.accounts?.length || !ctx.categories?.length) throw new Error('ActualBudget context unavailable');
