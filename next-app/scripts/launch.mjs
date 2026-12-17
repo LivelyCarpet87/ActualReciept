@@ -1,5 +1,7 @@
-// Starts the Next server plus worker siblings: N parse workers (LLM vision
-// parsing) and one actual-worker (owns the @actual-app/api connection).
+// Starts the Next server plus N parse-worker siblings. The actual-worker is
+// NOT started here: the web pool (lib/actualPool.ts) spawns one per user on
+// demand, since credentials are per-user and the API lib allows one init per
+// process.
 // Workers are deliberately NOT forked from the server: Turbopack compiles
 // instrumentation.ts for the Edge runtime in every environment and reports the
 // Node APIs it uses as warnings/errors (vercel/next.js#86479), so startup
@@ -7,7 +9,6 @@
 // package manager is reachable (the build network here blocks apt).
 // A lockfile keeps two launches from double-spawning workers on one DB.
 import { spawn } from 'child_process';
-import Database from 'better-sqlite3';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
@@ -51,32 +52,7 @@ function supervise(name, script) {
   return () => child;
 }
 
-const parseWorkers = Array.from({ length: PARSE_WORKERS }, (_, i) => supervise(`parse worker ${i + 1}/${PARSE_WORKERS}`, 'parse-worker.mjs'));
-const getActualWorker = supervise('actual worker', 'actual-worker.mjs');
-const workers = [...parseWorkers, getActualWorker];
-
-// ---- liveness monitor: kill the actual worker if it stops heartbeating ----
-// The worker writes its heartbeat every 2s; a hung process (alive but stuck)
-// is killed so the supervisor respawns it and boot-time stale recovery runs.
-// Opened lazily: on a fresh machine the DB file may not exist yet.
-const dbPath = join(cwd, 'data', 'receipts.db');
-let db = null;
-setInterval(() => {
-  if (stopping) return;
-  try {
-    if (!db) db = new Database(dbPath, { readonly: true, fileMustExist: true });
-    const row = db.prepare('SELECT max(heartbeat_at) AS h FROM workers').get();
-    const ageMs = row?.h ? Date.now() - Date.parse(row.h) : Infinity;
-    const child = getActualWorker();
-    if (ageMs > 60_000 && child && child.exitCode === null) {
-      console.warn(`[launch] actual worker heartbeat stale (${Math.round(ageMs / 1000)}s), killing for respawn`);
-      child.kill('SIGTERM');
-    }
-  } catch {
-    // DB not created yet or locked: drop the handle and retry next tick
-    db = null;
-  }
-}, 15_000);
+const workers = Array.from({ length: PARSE_WORKERS }, (_, i) => supervise(`parse worker ${i + 1}/${PARSE_WORKERS}`, 'parse-worker.mjs'));
 
 const next = spawn(process.execPath, [join(cwd, 'node_modules', 'next', 'dist', 'bin', 'next'), mode], { cwd, stdio: 'inherit' });
 next.on('exit', (code) => {

@@ -5,7 +5,7 @@
 import { randomUUID } from 'crypto';
 import { readFile } from 'fs/promises';
 import sharp from 'sharp';
-import db, { claimNext, recoverOrphans } from '../lib/db.ts';
+import db, { claimNext, recoverOrphans, resolveUpload } from '../lib/db.ts';
 import { getBudgetContext } from '../lib/context.ts';
 import { buildSystemPrompt, validateParsed, parseFailure } from '../lib/parseCommon.ts';
 import { createParseStream } from '../lib/parseStream.ts';
@@ -52,6 +52,7 @@ function failJob(jobId, error) {
 
 async function processJob(job) {
   const { id, receipt_id } = job;
+  const userId = job.user_id ?? null;
   const data = job.payload ? JSON.parse(job.payload) : {};
   let content = '';
   let reasoning = '';
@@ -60,11 +61,11 @@ async function processJob(job) {
   try {
     const row = db.prepare(`SELECT path, parsed_data FROM receipts WHERE id = ?`).get(receipt_id);
     if (!row) throw new Error(`receipt ${receipt_id} missing`);
-    const buf = await readFile(row.path);
+    const buf = await readFile(resolveUpload(row.path));
     // rotate() applies EXIF orientation (phone photos ship rotated) before resize.
     const resized = await sharp(buf).rotate().resize({ width: 1900, height: 1900, fit: 'inside' }).jpeg({ quality: 85 }).toBuffer();
     const b64 = resized.toString('base64');
-    const ctx = await getBudgetContext();
+    const ctx = await getBudgetContext(userId);
     if (!ctx.accounts?.length || !ctx.categories?.length) throw new Error('ActualBudget context unavailable');
 
     const notes = [];
@@ -83,7 +84,7 @@ async function processJob(job) {
     ];
 
     db.prepare(`UPDATE receipts SET status='parsing' WHERE id=?`).run(receipt_id);
-    for await (const ev of createParseStream({ systemPrompt: buildSystemPrompt(ctx), messages, ctx })) {
+    for await (const ev of createParseStream({ systemPrompt: buildSystemPrompt(ctx), messages, ctx, userId })) {
       if (ev.type === 'data') content += ev.data;
       if (ev.type === 'reasoning') reasoning += ev.data;
       // Throttled progress persistence doubles as the liveness heartbeat.
@@ -112,8 +113,15 @@ async function processJob(job) {
     console.log(`[parse-worker] ${UID} job ${id} completed for receipt ${receipt_id}`);
   } catch (e) {
     console.error(`[parse-worker] ${UID} job ${id} failed:`, e);
-    const terminal = failJob(id, e);
-    if (terminal) db.prepare(`UPDATE receipts SET status='failed' WHERE id=?`).run(receipt_id);
+    if (/context unavailable/.test(String(e?.message ?? e))) {
+      // Precondition, not an LLM error: the user's Actual context has not been
+      // pushed by their worker yet. Re-queue without burning a retry.
+      db.prepare(`UPDATE jobs SET status='pending', assigned_worker=NULL, updated_at=? WHERE id=? AND status='running' AND assigned_worker=?`)
+        .run(ts(), id, UID);
+    } else {
+      const terminal = failJob(id, e);
+      if (terminal) db.prepare(`UPDATE receipts SET status='failed' WHERE id=?`).run(receipt_id);
+    }
   } finally {
     clearInterval(hb);
   }

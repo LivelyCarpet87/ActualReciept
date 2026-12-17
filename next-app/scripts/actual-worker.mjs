@@ -13,7 +13,8 @@ import db, { claimSubmission, recoverStaleSubmissions, heartbeat, touchSubmissio
 import { getSetting } from '../lib/settings.ts';
 
 const UID = `${hostname()}:${process.pid}:${Date.now()}`;
-const PROFILE = 'default'; // credential-set identity; per-user profiles arrive with auth
+const USER = process.env.ACTUAL_USER || null;
+const PROFILE = USER ?? 'default'; // credential-set identity; one process per user
 const REFRESH_MS = 5 * 60 * 1000;
 const STALE_MS = 60 * 1000; // submissions stuck in `submitting` past this become `unknown`
 const TICK_MS = 2000;
@@ -41,10 +42,10 @@ function budgetDataDir() {
 }
 
 function initConfig() {
-  const serverURL = getSetting('actual_server_url');
+  const serverURL = getSetting(USER, 'actual_server_url');
   const dataDir = budgetDataDir();
-  const sessionToken = getSetting('actual_session_token');
-  const password = getSetting('actual_sync_password');
+  const sessionToken = getSetting(USER, 'actual_session_token');
+  const password = getSetting(USER, 'actual_sync_password');
   if (serverURL && sessionToken) return { dataDir, serverURL, sessionToken };
   if (serverURL && password) return { dataDir, serverURL, password };
   return { dataDir };
@@ -55,7 +56,7 @@ async function ensureConnection() {
   if (Date.now() < nextInitAt) return false;
   try {
     await withTimeout(api.init(initConfig()), 30000, 'api.init');
-    const syncId = getSetting('actual_sync_user');
+    const syncId = getSetting(USER, 'actual_sync_user');
     if (syncId) {
       try {
         await withTimeout(api.downloadBudget(syncId), 60000, 'downloadBudget');
@@ -167,7 +168,7 @@ async function processSubmission(row) {
     return;
   }
   touchSubmission(row.id);
-  const dryRun = getSetting('dry_run') === 'true';
+  const dryRun = getSetting(USER, 'dry_run') === 'true';
   try {
     const result = await withTimeout(api.importTransactions(parsed.accountId, buildTransactions(parsed, row.receipt_id), { dryRun }), 60000, 'importTransactions');
     const errors = result?.errors || [];
@@ -202,7 +203,7 @@ async function pumpSubmissions() {
   // rows pending instead of burning them through the two-generals gate.
   if (!(await ensureConnection())) return;
   let row;
-  while ((row = claimSubmission(UID))) {
+  while ((row = claimSubmission(USER))) {
     await processSubmission(row);
   }
 }
@@ -210,7 +211,7 @@ async function pumpSubmissions() {
 // ---- settings watch: credential changes reconnect without a restart ----
 let lastWatch = '';
 function watchSettings() {
-  const cur = JSON.stringify(db.prepare("SELECT key, value FROM settings WHERE key LIKE 'actual%' OR key IN ('dry_run', 'sync_interval_minutes') ORDER BY key").all());
+  const cur = JSON.stringify(db.prepare("SELECT key, value FROM settings WHERE (key LIKE 'actual%' OR key IN ('dry_run', 'sync_interval_minutes')) AND user_id IS ? ORDER BY key").all(USER));
   if (lastWatch && cur !== lastWatch) {
     console.log('[actual-worker] settings changed, reconnecting');
     ready = false;
@@ -242,7 +243,7 @@ async function runCommand(cmd) {
     nextInitAt = 0;
     rmSync(budgetDataDir(), { recursive: true, force: true });
     await withTimeout(api.init(initConfig()), 30000, 'api.init');
-    const syncId = getSetting('actual_sync_user');
+    const syncId = getSetting(USER, 'actual_sync_user');
     if (syncId) await withTimeout(api.downloadBudget(syncId), 60000, 'downloadBudget');
     await withTimeout(api.getPayees(), 15000, 'probe getPayees');
     ready = true;
@@ -252,14 +253,14 @@ async function runCommand(cmd) {
   } else {
     throw new Error(`unknown command ${cmd.kind}`);
   }
-  markSyncOk();
+  markSyncOk(USER);
 }
 
 // Scheduled syncs (setting `sync_interval_minutes`, 0/empty disables) run here,
 // inside the worker: no command rows, only sync_status outcomes.
 let nextScheduledSyncAt = 0;
 async function pumpScheduledSync() {
-  const mins = parseInt(getSetting('sync_interval_minutes'), 10);
+  const mins = parseInt(getSetting(USER, 'sync_interval_minutes'), 10);
   if (!Number.isFinite(mins) || mins <= 0) {
     nextScheduledSyncAt = 0;
     return;
@@ -270,16 +271,16 @@ async function pumpScheduledSync() {
   console.log(`[actual-worker] scheduled sync (every ${mins} min)`);
   try {
     await doResync();
-    markSyncOk();
+    markSyncOk(USER);
   } catch (e) {
     const msg = serializeError(e);
     console.error('[actual-worker] scheduled sync failed:', msg);
-    markSyncError(msg);
+    markSyncError(USER, msg);
   }
 }
 
 async function pumpCommands() {
-  const cmd = claimCommand();
+  const cmd = claimCommand(USER);
   if (!cmd) return;
   console.log(`[actual-worker] command ${cmd.kind} starting`);
   try {
@@ -288,7 +289,7 @@ async function pumpCommands() {
   } catch (e) {
     const msg = serializeError(e);
     console.error(`[actual-worker] command ${cmd.kind} failed:`, msg);
-    markSyncError(msg);
+    markSyncError(USER, msg);
     finishCommand(cmd.id, 'error', msg);
   }
 }
@@ -312,8 +313,11 @@ async function tick() {
   }
 }
 
-console.log(`[actual-worker] started uid=${UID} profile=${PROFILE} dryRun=${getSetting('dry_run') === 'true'}`);
+console.log(`[actual-worker] started uid=${UID} profile=${PROFILE} dryRun=${getSetting(USER, 'dry_run') === 'true'}`);
 recoverStaleSubmissions(STALE_MS);
 heartbeat(UID);
 setInterval(() => { tick().catch((e) => console.error('[actual-worker] tick error', serializeError(e))); }, TICK_MS);
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(0));
+// Spawned by the web pool with an IPC channel: when the web process dies the
+// channel closes and this worker exits instead of becoming an orphan.
+process.on('disconnect', () => process.exit(0));

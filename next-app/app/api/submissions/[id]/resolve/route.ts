@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import db from '@/lib/db';
+import { requireUser, unauthorized } from '@/lib/auth';
 
 /**
  * Two-generals human gate. A submission that died mid-flight (`unknown`) or
@@ -12,7 +13,12 @@ import db from '@/lib/db';
 const RESOLVABLE = "status IN ('unknown','error')";
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const user = requireUser(req);
+  if (!user) return unauthorized();
   const { id } = await params;
+  // Ownership via the receipt join: submissions user_id may be NULL on legacy rows.
+  const owned = db.prepare('SELECT 1 FROM submissions s JOIN receipts r ON r.id = s.receipt_id WHERE s.id = ? AND r.user_id = ?').get(id, user.id);
+  if (!owned) return NextResponse.json({ error: 'submission not resolvable' }, { status: 404 });
   const body = (await req.json().catch(() => ({}))) as { action?: string };
   const now = new Date().toISOString();
   let changes = 0;

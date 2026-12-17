@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server';
 import { getSetting } from '@/lib/settings';
+import { requireUser, unauthorized } from '@/lib/auth';
 
 /** Lists model ids from the configured OpenAI-compatible provider (/v1/models). */
-export async function GET() {
-  const base = getSetting('openai_base_url').replace(/\/+$/, '');
-  const apiKey = getSetting('openai_api_key');
+export async function GET(req: Request) {
+  const user = requireUser(req);
+  if (!user) return unauthorized();
+  const base = getSetting(user.id, 'openai_base_url').replace(/\/+$/, '');
+  const apiKey = getSetting(user.id, 'openai_api_key');
   if (!base) return NextResponse.json({ models: [], error: 'no provider URL configured' });
   try {
     const res = await fetch(`${base}/models`, {

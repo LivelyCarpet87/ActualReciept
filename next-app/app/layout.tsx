@@ -1,17 +1,21 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import '@mantine/core/styles.css';
 import { MantineProvider } from '@mantine/core';
 
-const geistSans = Geist({
+// Self-hosted latin subsets: docker builds run without access to
+// fonts.googleapis.com, and next/font/google would fail the build there.
+const geistSans = localFont({
+  src: "./fonts/geist-latin.woff2",
   variable: "--font-geist-sans",
-  subsets: ["latin"],
+  weight: "100 900",
 });
 
-const geistMono = Geist_Mono({
+const geistMono = localFont({
+  src: "./fonts/geist-mono-latin.woff2",
   variable: "--font-geist-mono",
-  subsets: ["latin"],
+  weight: "100 900",
 });
 
 /** Actual-Budget-like look: teal primary, gray canvas, compact tables. */

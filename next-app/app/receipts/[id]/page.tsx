@@ -1,5 +1,7 @@
 import ReceiptManageClient from './ReceiptManageClient';
+import { requireSessionUser } from '@/lib/session';
 import { Suspense } from 'react';
+
 
 export default function ReceiptManagePage({ params }: { params: Promise<{ id: string }> }) {
   return (
@@ -10,6 +12,7 @@ export default function ReceiptManagePage({ params }: { params: Promise<{ id: st
 }
 
 async function ReceiptManagePageContent({ params }: { params: Promise<{ id: string }> }) {
+  await requireSessionUser();
   const { id } = await params;
   return <ReceiptManageClient receiptId={id} />;
 }

@@ -1,15 +1,20 @@
 import { NextRequest } from 'next/server';
 import { randomUUID } from 'crypto';
 import db from '@/lib/db';
+import { requireUser, unauthorized } from '@/lib/auth';
+import { ensureActualWorker } from '@/lib/actualPool';
 
 // Single parse endpoint: parse vs reparse is just body context.
 // - pending/running job exists and no corrections → attach SSE to it
 // - otherwise (no job, last failed, or corrections provided) → enqueue a new job
 // The route never calls the LLM; it polls the DB the worker writes.
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const user = requireUser(req);
+  if (!user) return unauthorized();
+  ensureActualWorker(user.id);
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
-  const receipt = db.prepare('SELECT id FROM receipts WHERE id = ?').get(id);
+  const receipt = db.prepare('SELECT id FROM receipts WHERE id = ? AND user_id = ?').get(id, user.id);
   if (!receipt) return new Response('not found', { status: 404 });
 
   const corrections = typeof body.corrections === 'string' ? body.corrections : '';
@@ -26,8 +31,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const payload: Record<string, unknown> = {};
     if (customContext) payload.customContext = customContext;
     if (corrections) payload.corrections = corrections;
-    db.prepare(`INSERT INTO jobs (id, receipt_id, status, attempts, payload, created_at, updated_at) VALUES (?,?,'pending',0,?,?,?)`)
-      .run(jobId, id, JSON.stringify(payload), new Date().toISOString(), new Date().toISOString());
+    db.prepare(`INSERT INTO jobs (id, receipt_id, status, attempts, payload, user_id, created_at, updated_at) VALUES (?,?,'pending',0,?,?,?,?)`)
+      .run(jobId, id, JSON.stringify(payload), user.id, new Date().toISOString(), new Date().toISOString());
   }
   db.prepare(`UPDATE receipts SET status='parsing' WHERE id=?`).run(id);
 

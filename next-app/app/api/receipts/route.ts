@@ -1,6 +1,9 @@
 import db from '@/lib/db';
+import { requireUser, unauthorized } from '@/lib/auth';
 
-export async function GET() {
+export async function GET(req: Request) {
+  const user = requireUser(req);
+  if (!user) return unauthorized();
   // total_cents prefers the human-edited proposal over the raw parse when present.
   const rows = db
     .prepare(
@@ -9,8 +12,8 @@ export async function GET() {
                 json_extract(NULLIF(edited_data, ''), '$.total_cents'),
                 json_extract(parsed_data, '$.total_cents')
               ) AS total_cents
-       FROM receipts ORDER BY uploaded_at DESC`,
+       FROM receipts WHERE user_id = ? ORDER BY uploaded_at DESC`,
     )
-    .all();
+    .all(user.id);
   return Response.json(rows);
 }

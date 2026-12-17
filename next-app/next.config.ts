@@ -2,8 +2,12 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Cache Components (PPR) validates every route that touches request-time
+  // state (our auth gate) at build time; the classic dynamic-rendering model
+  // is what these per-user pages want. Revisit when adopting-partial-prefetching
+  // guidance stabilizes for this Next minor.
+  cacheComponents: false,
+  partialPrefetching: false,
   allowedDevOrigins: ['10.10.30.130', 'localhost'],
   turbopack: {
     root: process.cwd(),

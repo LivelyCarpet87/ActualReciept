@@ -1,9 +1,9 @@
 'use client';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { AppShell, Group, Title, Text, Badge, ActionIcon, Tooltip } from '@mantine/core';
 import useSWR from 'swr';
-import { ArrowPathIcon } from '@heroicons/react/24/outline';
+import { ArrowPathIcon, ArrowRightOnRectangleIcon } from '@heroicons/react/24/outline';
 
 const LINKS = [
   { href: '/', label: 'Receipts' },
@@ -52,6 +52,14 @@ function SyncControl() {
  * nav controls never shift between routes. */
 export function SiteNav() {
   const pathname = usePathname();
+  const router = useRouter();
+  const { data: me } = useSWR<{ is_admin: number }>('/api/auth/me', fetcher, { revalidateOnFocus: false });
+  const links = me?.is_admin === 1 ? [...LINKS, { href: '/admin', label: 'Admin' }] : LINKS;
+  const signOut = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    router.replace('/login');
+    router.refresh();
+  };
   const isActive = (href: string) => (href === '/' ? pathname === '/' || pathname.startsWith('/receipts/') : pathname.startsWith(href));
   return (
     <AppShell.Header withBorder>
@@ -60,7 +68,7 @@ export function SiteNav() {
           <span className="text-lg sm:text-[22px]">ActualReciept</span>
         </Title>
         <Group gap="xs">
-          {LINKS.map((l) => (
+          {links.map((l) => (
             <Text
               key={l.href}
               component={Link}
@@ -74,6 +82,11 @@ export function SiteNav() {
           )          )}
         </Group>
         <SyncControl />
+        <Tooltip label="Sign out">
+          <ActionIcon variant="subtle" onClick={signOut} aria-label="Sign out">
+            <ArrowRightOnRectangleIcon width={18} height={18} />
+          </ActionIcon>
+        </Tooltip>
       </Group>
     </AppShell.Header>
   );

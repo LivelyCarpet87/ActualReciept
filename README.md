@@ -1,80 +1,121 @@
 # ActualReciept
 
-Receipt → ActualBudget.
+Upload receipt photos; a background vision model turns each one into structured transactions; a human
+approves them; approved transactions land in an [Actual Budget](https://actualbudget.org) budget —
+as one split transaction when a receipt spans multiple categories.
 
-Web app to upload receipt images, enqueue a background **job**, have a worker run an OpenAI-compatible
-vision model, check the output with a **harness**, and submit approved transactions to ActualBudget
-via the TypeScript `@actual-app/api` package.
+```mermaid
+flowchart LR
+  U[Upload receipt image] --> J[Parse job queue<br/>SQLite]
+  J --> W[Vision model worker]
+  W --> H[Harness validation<br/>retry with error feedback]
+  H --> R[Receipt page:<br/>review / edit]
+  R --> A[Approve]
+  A --> S[ActualBudget worker]
+  S --> B[Actual Budget server]
+```
 
-**Flow:** upload → enqueue job → worker runs LLM → harness checks validity → (retry on failure) →
-display output → user proposes edits → approve → ActualBudget worker submits (dry-run **or** real,
-one shared path) → status updated, receipt pending deletion in 7 days.
+**Multi-user:** every user owns their receipts, aliases, settings (including their own Actual Budget
+credentials) and sync state. Rows are per user; one Actual Budget worker process per user, spawned
+lazily by the web server and reaped when idle (the `@actual-app/api` library allows one init per
+process).
 
-**Stack:** Next.js 16 + Mantine, SQLite `next-app/data/receipts.db`, OpenAI-compatible endpoint,
-`@actual-app/api`.
+**Stack:** Next.js 16 + Mantine, SQLite (`next-app/data/receipts.db`), any OpenAI-compatible
+vision endpoint, `@actual-app/api`.
 
-## Run
+## Requirements
+
+- **Node.js 24+** for local runs (the TypeScript workers are executed with native type stripping).
+  The Docker image uses `node:24-slim`.
+- **An Actual Budget server** you can reach over the network (self-hosted or a hosted instance).
+  You will need its URL plus either a sync password or a session token — the same credentials you
+  would use to sync a budget from another client. The app keeps a local replica and treats the remote
+  server as the source of truth.
+- **An OpenAI-compatible endpoint serving a vision-capable chat model** — the receipt image is sent
+  to `/v1/chat/completions` as base64. Ollama works (`ollama serve` plus a vision model such as
+  `qwen3-vl` or any multimodal model your provider exposes). Any server implementing the OpenAI
+  chat-completions + models endpoints will do; the settings page lists models the provider reports.
+  The built-in default base URL is a placeholder development address — override it (env or settings
+  page) before your first parse.
+- Optional: **Docker** + docker compose, for the containerized setup below.
+
+## Install & run (local)
 
 ```bash
 cd next-app
 npm install
-npm run dev
+cp .env.example .env.local   # optional; sane defaults exist for everything
+npm run dev                  # web server + parse workers as sibling processes
 ```
 
-Open http://localhost:3000
+Open http://localhost:3000. `npm run dev` / `npm run start` run `scripts/launch.mjs`, which starts
+the Next.js server and `PARSE_WORKERS` parse workers as independent siblings (respawn on crash,
+single-instance lock in `data/launch.lock`). Workers can also run standalone: `npm run worker`,
+`npm run worker:actual`.
 
-`npm run dev` (and `npm run start`) starts the web server, N parse workers and one budget worker
-as independent sibling processes via `scripts/launch.mjs` (respawn on crash, single-instance lock in
-`data/launch.lock`, heartbeat monitor kills a wedged budget worker). `PARSE_WORKERS` sets the parse
-worker count (default 1). Workers can also run standalone: `npm run worker`, `npm run worker:actual`.
+### First-run quickstart
+
+1. **Register** the first account on `/login` — the first account ever created becomes **admin**
+   (admin console at `/admin`, linked in the navbar for admins).
+2. Sign in, open **Settings** and fill in: your Actual Budget server URL + sync password (or session
+   token), and the LLM provider base URL / key / model. These are per-user settings; the budget
+   worker picks up credential changes without a restart.
+3. **Upload** a receipt image on the home page. *Upload* stores the image only; *Parse* stores and
+   enqueues a parse job immediately.
+4. Open the receipt page: the model's reasoning streams live while it works. The harness validates
+   the structured output; failed jobs retry with the error fed back to the model.
+5. Review the parsed transaction (edit fields if needed), then **Submit to Actual**. Dry-run vs real
+   is a server-side setting (switch on the settings page), not a per-job flag — dry runs still travel
+   the same submission path.
+6. After submission the receipt is archived and scheduled for deletion after 7 days. The settings
+   page shows sync state and offers **Resync** (reconcile local↔server) and **Reset** (discard the
+   local replica, re-download from the server) behind a confirm modal.
+7. Optionally map opaque Actual entity ids to short names on the **Aliases** page; the parse prompt
+   prefers those names.
+
+## Configuration
+
+Environment variables are fallbacks: per-user rows on the settings page take precedence, then env,
+then built-in defaults.
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `OPENAI_COMPATIBLE_BASE_URL` / `_API_KEY` / `_MODEL` | LLM fallback for headless/worker-only runs | placeholder dev address / `test` / `qwen4-35b-a3b-128k:latest` |
+| `ACTUAL_SERVER_URL`, `ACTUAL_SYNC_USER`, `ACTUAL_SESSION_TOKEN` / `ACTUAL_SYNC_PASSWORD` | Actual Budget fallback credentials | none (enter per user on settings page) |
+| `ACTUAL_SYNC_INTERVAL_MINUTES` | fallback scheduled sync interval for the budget worker | `5` |
+| `DRY_RUN` | server-wide dry-run fallback | `false` |
+| `MAX_PARSE_ITERATIONS` | cap on the model→harness retry loop per job | `50` |
+| `PARSE_WORKERS` | parse worker count for dev/start/docker | `1` |
+| `ACTUAL_IDLE_EXIT_MINUTES` | idle reaper for per-user budget workers | `10` |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | enable generic OIDC sign-in (dormant unless set) | unset |
+| `OIDC_ADMIN_GROUP` | a userinfo/id-token `groups` claim value that grants admin | unset |
+
+Runtime system flags (admin-controlled on `/admin`, stored in `system_settings`): `password_login`,
+`registration_password`, `oidc_login`, `registration_oidc`. Password registration/login each 403
+while their flag is off; the login page hides disabled paths via the public `/api/auth/config`.
+Unknown OIDC identities auto-register only while `registration_oidc` is on.
 
 ## Docker
 
 ```bash
 cd next-app
-docker build -t actualreceipt .
-docker run -p 3000:3000 -v "$PWD/data:/app/data" actualreceipt
+docker compose up -d --build     # or: docker build -t actualreceipt . && docker run ...
 ```
 
-The image CMD runs `scripts/launch.mjs start` (`next start` + worker). `next-app/supervisord.conf`
-is provided for environments whose package manager is reachable (this host's docker build network
-is not).
-
-## Env vars
-
-- `OPENAI_COMPATIBLE_BASE_URL`
-- `OPENAI_COMPATIBLE_API_KEY`
-- `OPENAI_COMPATIBLE_MODEL`
-- `ACTUAL_SERVER_URL`
-- `ACTUAL_SYNC_USER`
-- `ACTUAL_SESSION_TOKEN` or `ACTUAL_SYNC_PASSWORD`
-- `DRY_RUN=true|false`
-- `MAX_PARSE_ITERATIONS`
-- `PARSE_WORKERS` (parse worker count for `npm run dev` / `start`)
-
-Env vars are fallbacks: the settings page (`/settings`) stores the same values in the SQLite
-`settings` table, which takes precedence once a row exists. Provider keys/model and budget
-credentials edited there apply to new parse jobs; the budget worker picks up credential changes
-without a restart, so no redeploy is needed.
+The image runs `scripts/launch.mjs start` (web + N parse workers). Data lives in the `./data`
+volume (SQLite + uploads). If your Actual Budget server blocks the Docker bridge subnet, run the
+web service with `network_mode: host` (and move the port mapping into the app's `PORT` env).
 
 ## Current features
 
-- Upload receipt images (sha256 dedupe)
-- Upload auto-enqueues a background parse **job**; model output is checked by a harness
-- Worker runs the vision model, a harness records a parse verdict, failed jobs retry with error feedback
-- Human approval gate with structured edits (persisted to `edited_data`)
-- Submit to ActualBudget via TS API; **dry-run and real share one code path** (dry-run is a server
-  setting with a switch on the settings page, not a per-job flag)
-- Manage page lists submissions with per-status badges and human-gate buttons (retry / mark submitted /
-  cancel) for `unknown`/`error` outcomes; a stale-entities banner appears when the budget worker stops
-  pushing snapshots
-- Budget worker sync controls on the settings page: last sync time, Resync (reconcile local↔server) and
-  Reset (discard local cache, re-download from the authoritative server) behind a confirm modal
-- Per-receipt parse/approval status on the home page; live streaming via SSE from the single
-  parse endpoint (parse and reparse are the same endpoint, distinguished by request body)
-- SQLite storage, uploads under `next-app/data/uploads`
-- Settings page for budget credentials, LLM provider base URL/key, and model (fetched from the
-  provider as a dropdown); aliases page maps entity ids to short names the model should prefer
+- Per-user receipt pipeline with live SSE streaming of the model's reasoning and the parse verdict
+- Harness validation with error-feedback retries; human approval gate with structured edits
+- Split transactions when a receipt spans multiple categories (see behavior notes below)
+- Per-user Actual Budget replica with resync/reset, sync-state badge, entity pickers fed by worker
+  snapshots
+- Password auth + optional generic OIDC SSO; admin console with user directory, admin-created
+  accounts and access flags
+- Alias mapping page; mobile-first UI (Tailwind conditional modifiers over Mantine)
 
 ## Transaction & sync behavior
 
@@ -84,8 +125,7 @@ without a restart, so no redeploy is needed.
   item names with unit price and qty).
 - A receipt spanning **more than one category** imports as **one split transaction**: a parent carries
   the total amount, date, account and payee; one child per category carries that category's amount
-  (`parent_id` / `is_child`). The parent amount always equals the sum of the children — the first
-  child is adjusted so the child sum equals the receipt total.
+  (`parent_id` / `is_child`). The parent amount always equals the sum of the children.
 - A receipt with **one category** imports as one plain transaction; no split.
 - `imported_id` is set to the receipt id, which makes reconciliation idempotent per receipt on the
   Actual server.
@@ -95,15 +135,14 @@ without a restart, so no redeploy is needed.
 **Sync** (local replica ↔ authoritative remote server):
 
 - The budget worker keeps a local cache of the budget (`next-app/data/actual/<profile>`); the remote
-  Actual server is the source of truth. The API library pushes local changes on its own schedule; when
-  the remote is slow or down, pushes fail and the local replica diverges — ambiguous submissions then
-  land in `unknown` and wait for the human gate rather than retrying into a two-generals hole.
-- The settings page exposes two user-gated commands (queued in the `commands` table, executed by the
-  budget worker one per tick): **Resync** calls `api.sync()` to reconcile local↔remote in both
-  directions; **Reset** shuts the API down, deletes the local cache and re-downloads the budget from
-  the server, so local becomes an exact copy of remote (local-only changes are lost).
-- Outcomes land in the singleton `sync_status` row (last successful sync, last error). The settings UI
-  shows the last sync time and hides the error line once a later sync has succeeded.
+  Actual server is the source of truth. When the remote is slow or down, pushes fail and the local
+  replica diverges — ambiguous submissions land in `unknown` and wait for the human gate rather than
+  retrying into a two-generals hole.
+- Settings-page commands **Resync** (`api.sync()`, reconciles both directions) and **Reset** (discard
+  local cache, re-download from the server) are queued per user in `commands` and executed by the
+  budget worker one per tick.
+- Outcomes land in the per-user `sync_status` row; the UI shows the last sync time and hides the error
+  line once a later sync has succeeded.
 
 ## Code map
 
@@ -111,39 +150,38 @@ without a restart, so no redeploy is needed.
 |---|---|
 | `app/page.tsx` | Home: upload + receipt list, live-refreshed via SWR |
 | `app/receipts/[id]/` | Manage page: SSE-streamed parse output, approve, delete |
+| `app/admin/` | Admin console (server-gated on `is_admin`) |
 | `app/aliases/page.tsx`, `app/settings/page.tsx` | Alias + budget settings editors |
-| `components/SiteNav.tsx` | Shared header nav (active-link highlight) |
-| `app/api/**/route.ts` | REST routes: upload, receipts list/detail/parse/approve/delete/file, aliases, actual entities |
-| `lib/db.ts` | SQLite connection, schema, atomic job claim + orphan recovery |
-| `lib/parseCommon.ts` | Zod schemas, system prompt, tools, validation harness |
-| `lib/receiptStreamHelper.ts` | Streams the vision model loop (reasoning, content, tool calls) |
-| `lib/actual.ts` | `@actual-app/api` wrapper; dry-run/real share one path |
-| `lib/settings.ts` | App settings store: SQLite key/value rows, env fallback; workers watch changed keys |
-| `lib/actualCache.ts`, `scripts/actual-worker.mjs` | Budget sibling: connects per settings profile, pumps `submissions`, pushes entity snapshots |
+| `components/SiteNav.tsx` | Shared header nav (active-link highlight, Admin link for admins) |
+| `app/api/**/route.ts` | REST routes: auth (register/login/logout/me/config/oauth), upload, receipts, aliases, settings, actual entities/sync, admin |
+| `lib/auth.ts`, `lib/session.ts` | scrypt hashing, session cookies, per-route 401s, SSR page gate |
+| `lib/oidc.ts` | Generic OIDC discovery + authorization-code exchange (zod-validated) |
+| `lib/actualPool.ts` | spawns one actual-worker per user on demand, idle reaper, kills children on shutdown |
+| `lib/db.ts` | SQLite connection, schema, lazy open, atomic job claim + orphan recovery |
+| `lib/parseCommon.ts`, `lib/parseStream.ts` | Zod schemas, system prompt, validation harness; model-stream loop |
+| `lib/settings.ts` | Per-user settings + system flags; env fallback; workers watch changed keys |
+| `lib/actualCache.ts`, `scripts/actual-worker.mjs` | Budget sibling: per-user connection, pumps `submissions`, pushes entity snapshots |
 | `lib/context.ts`, `lib/types.ts` | Prompt context shape; wire types crossing process boundaries |
 | `scripts/parse-worker.mjs` | Standalone background LLM executor process |
-| `scripts/launch.mjs` | Starts next server + parse workers + budget worker as siblings (respawn, lock, heartbeat) |
+| `scripts/launch.mjs` | Starts next server + parse workers as siblings (respawn, lock, heartbeat) |
 | `scripts/dbq.mjs` | Read-only SQL query helper |
 
 ## API surface
 
-- `POST /api/upload`
-- `GET /api/receipts`
-- `GET /api/receipts/[id]`
+- `POST /api/upload`, `GET /api/receipts`, `GET /api/receipts/[id]`
 - `POST /api/receipts/[id]/parse` (SSE; enqueues/attaches a job and streams its output)
-- `POST /api/receipts/[id]/approve`
-- `POST /api/submissions/[id]/resolve` (human gate for unknown/error submissions: retry, mark submitted, cancel)
-- `POST /api/receipts/[id]/delete`
-- `GET/POST/DELETE /api/aliases`
-- `GET/PUT /api/settings`
-- `GET /api/settings/models`
-- `GET /api/actual/entities` (ActualBudget payees/accounts/categories for pickers)
-- `GET/POST /api/actual/sync` (sync status + resync/reset commands for the budget worker)
+- `POST /api/receipts/[id]/approve`, `POST /api/receipts/[id]/delete`, `GET /api/receipts/[id]/file`
+- `POST /api/submissions/[id]/resolve` (human gate for unknown/error submissions)
+- `GET/POST/DELETE /api/aliases`, `GET/PUT /api/settings`, `GET /api/settings/models`
+- `GET /api/actual/entities`, `GET/POST /api/actual/sync`
+- `POST /api/auth/register|login|logout`, `GET /api/auth/me`, `GET /api/auth/config`
+- `GET /api/auth/oauth/start`, `GET /api/auth/oauth/callback` (404 while OIDC is off)
+- `GET/POST /api/admin/users`, `GET/PUT /api/admin/settings` (admin only)
 
 ## Schema
 
-Receipt lifecycle lives in `receipts.status`; the parse/retry loop lives in `jobs.status`; submission
-lives in `submissions.status`. Each status means exactly one thing.
+Receipt lifecycle lives in `receipts.status`; the parse/retry loop in `jobs.status`; submission in
+`submissions.status`. Each status means exactly one thing.
 
 | Table | Owns | Statuses |
 |---|---|---|
@@ -152,14 +190,15 @@ lives in `submissions.status`. Each status means exactly one thing.
 | `submissions` | ActualBudget submission | `pending` → `submitting` → `submitted`/`dry_run_submitted`/`error`/`unknown`/`cancelled` |
 | `entity_snapshots` | entity lists pushed by the budget worker (one row per profile+type) | — |
 | `workers` | liveness heartbeat per worker uid | — |
-| `settings` | key/value app settings (credentials, provider, dry_run) | — |
-| `commands` | web→budget-worker control channel (resync / reset) | `pending` → `running` → `done`/`error` |
-| `sync_status` | singleton: last successful sync, last error | — |
-- Submission is written by the approve endpoint and imported by the ActualBudget worker under the server-wide
-`DRY_RUN` mode; dry-run vs. real is a setting, not a per-job flag. Full DDL is in `ROADMAP.md`.
+| `users`, `sessions` | accounts and login sessions | — |
+| `settings` | per-user key/value settings (credentials, provider, dry_run) | — |
+| `system_settings` | admin-controlled access flags | — |
+| `commands` | web→budget-worker control channel (resync / reset), per user | `pending` → `running` → `done`/`error` |
+| `sync_status` | per user: last successful sync, last error | — |
+
+Full DDL is in `ROADMAP.md`.
 
 ## Roadmap
 
-See `ROADMAP.md` for the full flow, the schema, phased plan with measurable acceptance goals, and
-progress tracking. Authentication (register/enroll, sign-in, per-user budget config) is intentionally
-deferred and is out of scope for the current phases.
+See `ROADMAP.md` for the full flow, schema, phased plan with measurable acceptance goals, and
+progress tracking.
