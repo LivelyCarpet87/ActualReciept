@@ -24,13 +24,15 @@ const lockPath = join(cwd, 'data', 'launch.lock');
 try {
   const prev = parseInt(readFileSync(lockPath, 'utf8').trim(), 10);
   if (prev && prev !== process.pid) {
-    process.kill(prev, 0); // throws if dead -> steal the lock
+    process.kill(prev, 0); // throws if dead/not ours -> steal the lock
     console.error(`[launch] another instance is running (pid ${prev}); refusing to start`);
     process.exit(1);
   }
 } catch (e) {
-  // ENOENT = no lock yet; ESRCH = stale lock from a dead pid: both mean start.
-  if (e.code !== 'ESRCH' && e.code !== 'ENOENT') throw e;
+  // ENOENT = no lock yet; ESRCH = stale lock from a dead pid; EPERM = the pid
+  // exists but belongs to someone else (e.g. a recycled pid owned by root).
+  // All three mean the recorded launcher is gone: steal the lock and start.
+  if (e.code !== 'ESRCH' && e.code !== 'ENOENT' && e.code !== 'EPERM') throw e;
 }
 writeFileSync(lockPath, String(process.pid));
 const releaseLock = () => { try { rmSync(lockPath, { force: true }); } catch {} };
@@ -58,7 +60,6 @@ const next = spawn(process.execPath, [join(cwd, 'node_modules', 'next', 'dist', 
 next.on('exit', (code) => {
   stopping = true;
   for (const get of workers) get()?.kill('SIGTERM');
-  db?.close();
   process.exit(code ?? 0);
 });
 

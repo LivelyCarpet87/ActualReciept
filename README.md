@@ -20,6 +20,13 @@ credentials) and sync state. Rows are per user; one Actual Budget worker process
 lazily by the web server and reaped when idle (the `@actual-app/api` library allows one init per
 process).
 
+**Model learning (opt-in, per user):** with the `learning` setting on (Settings page), the vision
+model gets a `remember` tool and may persist knowledge for future parses — an alias mapping an
+Actual entity id to a short name, or a one-line memory note. Notes are stored as a single capped
+text per user (`memories` table, 8k chars), injected into every subsequent system prompt, and
+editable/deletable on the Aliases page. The model is instructed to use it sparingly so it never
+bloats the prompt.
+
 **Stack:** Next.js 16 + Mantine, SQLite (`next-app/data/receipts.db`), any OpenAI-compatible
 vision endpoint, `@actual-app/api`.
 
@@ -173,6 +180,7 @@ web service with `network_mode: host` (and move the port mapping into the app's 
 - `POST /api/receipts/[id]/approve`, `POST /api/receipts/[id]/delete`, `GET /api/receipts/[id]/file`
 - `POST /api/submissions/[id]/resolve` (human gate for unknown/error submissions)
 - `GET/POST/DELETE /api/aliases`, `GET/PUT /api/settings`, `GET /api/settings/models`
+- `GET/PUT /api/memory` (the user's model-memory text; only meaningful when `learning` is on)
 - `GET /api/actual/entities`, `GET/POST /api/actual/sync`
 - `POST /api/auth/register|login|logout`, `GET /api/auth/me`, `GET /api/auth/config`
 - `GET /api/auth/oauth/start`, `GET /api/auth/oauth/callback` (404 while OIDC is off)

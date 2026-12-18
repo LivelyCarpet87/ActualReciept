@@ -125,6 +125,22 @@ export default function SettingsPage() {
               </Group>
             </Paper>
             <Paper p="md" withBorder className="w-full sm:w-[480px]">
+              <Title order={5} mb="sm">Model learning</Title>
+              <Switch
+                label="Let the model remember corrections (aliases + memory notes) across parses"
+                checked={val('learning') === 'true'}
+                onChange={e => set('learning', e.currentTarget.checked ? 'true' : 'false')}
+              />
+              <Group mt="sm">
+                <Button onClick={() => save('LEARNING_SAVE_KEY', ['learning'])}>Save</Button>
+                {saved === 'LEARNING_SAVE_KEY' ? <Text c="teal" size="sm">Saved; new parse jobs use this setting.</Text> : null}
+              </Group>
+              <Text size="xs" c="dimmed" mt="xs">
+                When on, the model may call its <code>remember</code> tool to store an alias or a short memory note
+                after parsing. Notes are capped and shown on the Aliases page, where you can edit or delete them.
+              </Text>
+            </Paper>
+            <Paper p="md" withBorder className="w-full sm:w-[480px]">
               <Title order={5} mb="sm">LLM provider</Title>
               <Stack gap="sm">
                 {PROVIDER_FIELDS.map(f => <Field key={f.key} field={f} value={val(f.key)} onChange={v => set(f.key, v)} />)}

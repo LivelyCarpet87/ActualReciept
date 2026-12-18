@@ -1,7 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
 import useSWR from 'swr';
-import { AppShell, Container, Title, Stack, Select, TextInput, Button, Group, Table, Badge, ActionIcon, Text, Paper } from '@mantine/core';
+import { AppShell, Container, Title, Stack, Select, TextInput, Button, Group, Table, Badge, ActionIcon, Text, Paper, Textarea } from '@mantine/core';
 
 import type { AliasRow, Entity } from '@/lib/types';
 import { SiteNav } from '@/components/SiteNav';
@@ -68,6 +68,18 @@ export default function AliasesPage() {
     await mutate();
   };
 
+  // Model memory: one free-form text per user, written by the model's
+  // `remember` tool and editable here. Empty means the model never noted
+  // anything (or learning is off).
+  const { data: memData, mutate: mutateMem } = useSWR<{ memory: string; max_chars: number }>('/api/memory', fetcher, { refreshInterval: 30000 });
+  const [memDraft, setMemDraft] = useState<string | null>(null);
+  const memory = memDraft ?? memData?.memory ?? '';
+  const saveMemory = async () => {
+    await fetch('/api/memory', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ memory }) });
+    setMemDraft(null);
+    await mutateMem();
+  };
+
   return (
     <AppShell header={{ height: 60 }} padding="md">
       <SiteNav />
@@ -110,6 +122,25 @@ export default function AliasesPage() {
               </Table>
               </div>
             )}
+            <Paper p="md" withBorder>
+              <Title order={5} mb="xs">Model memory</Title>
+              <Text size="sm" c="dimmed" mb="sm">
+                Notes the model keeps about your preferences (written via its <code>remember</code> tool when it thinks
+                they will improve future parses). Edit freely; this text is included in every parse prompt
+                {memData?.max_chars ? ` (capped at ${memData.max_chars} characters)` : ''}.
+              </Text>
+              <Textarea
+                value={memory}
+                onChange={e => setMemDraft(e.currentTarget.value)}
+                minRows={4}
+                autosize
+                placeholder="(empty — the model has not recorded any memories yet)"
+              />
+              <Group mt="sm">
+                <Button onClick={saveMemory} disabled={memDraft === null}>Save memory</Button>
+                {memDraft !== null ? <Text size="sm" c="dimmed">Unsaved edits</Text> : null}
+              </Group>
+            </Paper>
           </Stack>
         </Container>
       </AppShell.Main>
