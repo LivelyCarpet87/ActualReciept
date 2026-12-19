@@ -14,8 +14,9 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+# NOT ignored here: `lib/` — it shadowed next-app/lib (the app source).
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -120,6 +121,7 @@ celerybeat.pid
 *.sage.py
 
 # Environments
+# NOTE: only `.env` (not `.env*`) — `.env*` also swallowed .env.example.
 .env
 .venv
 env/

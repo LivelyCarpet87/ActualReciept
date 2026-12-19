@@ -44,15 +44,35 @@ vision endpoint, `@actual-app/api`.
   chat-completions + models endpoints will do; the settings page lists models the provider reports.
   The built-in default base URL is a placeholder development address — override it (env or settings
   page) before your first parse.
-- Optional: **Docker** + docker compose, for the containerized setup below.
+- **Docker** + docker compose (recommended path; bare-metal Node 24+ also works).
 
-## Install & run (local)
+## Install & run
+
+### Docker (recommended)
+
+The image runs `scripts/launch.mjs` (web server + parse workers as supervised siblings) as the
+`node` user; all mutable state lives in the `./data` volume. The default host port is **8231**
+(non-standard, so it does not clash with other local dev servers):
+
+```bash
+cd next-app
+docker compose up -d --build
+# open http://localhost:8231
+```
+
+Override the port per host without editing files: `WEB_PORT=9000 docker compose up -d --build`.
+Per-user settings (Actual credentials, LLM provider) are entered on the Settings page after sign-in;
+env vars are only fallbacks for headless runs.
+
+### Local (bare metal)
+
+Requires Node.js 24+ (the TypeScript workers run via native type stripping).
 
 ```bash
 cd next-app
 npm install
 cp .env.example .env.local   # optional; sane defaults exist for everything
-npm run dev                  # web server + parse workers as sibling processes
+npm run dev                  # web server on :3000 + parse workers as sibling processes
 ```
 
 Open http://localhost:3000. `npm run dev` / `npm run start` run `scripts/launch.mjs`, which starts
