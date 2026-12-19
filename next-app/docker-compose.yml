@@ -1,11 +1,16 @@
 services:
   web:
     build: .
+    # 8231: non-standard default to avoid clashing with other local dev servers
+    # (3000 is the Next.js default and is commonly taken). Override per host via
+    # WEB_PORT=NNNN or by editing the mapping.
     ports:
-      - "3000:3000"
+      - "${WEB_PORT:-8231}:${APP_PORT:-8231}"
     volumes:
       - ./data:/app/data
     environment:
       - PARSE_WORKERS
+      - PORT=${APP_PORT:-8231}
     env_file:
-      - .env
+      - path: .env
+        required: false

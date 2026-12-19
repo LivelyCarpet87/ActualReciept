@@ -56,6 +56,9 @@ function supervise(name, script) {
 
 const workers = Array.from({ length: PARSE_WORKERS }, (_, i) => supervise(`parse worker ${i + 1}/${PARSE_WORKERS}`, 'parse-worker.mjs'));
 
+// `next start`/`next dev` read the PORT env var (default 3000); the container
+// sets it to a non-standard port (8231) to avoid clashing with other local
+// dev servers.
 const next = spawn(process.execPath, [join(cwd, 'node_modules', 'next', 'dist', 'bin', 'next'), mode], { cwd, stdio: 'inherit' });
 next.on('exit', (code) => {
   stopping = true;
