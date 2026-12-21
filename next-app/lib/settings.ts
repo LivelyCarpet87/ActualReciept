@@ -44,9 +44,12 @@ const ENV_NAMES: Record<SettingKey, string> = {
 };
 
 const DEFAULTS: Partial<Record<SettingKey, string>> = {
-  openai_base_url: 'http://10.10.30.4:11434/v1',
-  openai_model: 'qwen4-35b-a3b-128k:latest',
-  openai_api_key: 'test',
+  // Empty base URL = "configure your provider on the settings page" (the models
+  // route returns an error and the UI prompts for one). Never ship a real
+  // endpoint here; it belongs in .env.local or the per-user settings row.
+  openai_base_url: '',
+  openai_model: '',
+  openai_api_key: '',
   sync_interval_minutes: '5',
   learning: 'false',
 };

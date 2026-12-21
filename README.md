@@ -39,11 +39,10 @@ vision endpoint, `@actual-app/api`.
   would use to sync a budget from another client. The app keeps a local replica and treats the remote
   server as the source of truth.
 - **An OpenAI-compatible endpoint serving a vision-capable chat model** — the receipt image is sent
-  to `/v1/chat/completions` as base64. Ollama works (`ollama serve` plus a vision model such as
-  `qwen3-vl` or any multimodal model your provider exposes). Any server implementing the OpenAI
-  chat-completions + models endpoints will do; the settings page lists models the provider reports.
-  The built-in default base URL is a placeholder development address — override it (env or settings
-  page) before your first parse.
+  to `/v1/chat/completions` as base64. Any server implementing the OpenAI chat-completions + models
+  endpoints will do (e.g. Ollama, vLLM, LM Studio, or a hosted provider); the settings page lists
+  models the provider reports. Set the base URL / model on the Settings page (or via env) before your
+  first parse — there is no built-in endpoint.
 - **Docker** + docker compose (recommended path; bare-metal Node 24+ also works).
 
 ## Install & run
@@ -107,7 +106,7 @@ then built-in defaults.
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `OPENAI_COMPATIBLE_BASE_URL` / `_API_KEY` / `_MODEL` | LLM fallback for headless/worker-only runs | placeholder dev address / `test` / `qwen4-35b-a3b-128k:latest` |
+| `OPENAI_COMPATIBLE_BASE_URL` / `_API_KEY` / `_MODEL` | LLM fallback for headless/worker-only runs | none (configure on the settings page) |
 | `ACTUAL_SERVER_URL`, `ACTUAL_SYNC_USER`, `ACTUAL_SESSION_TOKEN` / `ACTUAL_SYNC_PASSWORD` | Actual Budget fallback credentials | none (enter per user on settings page) |
 | `ACTUAL_SYNC_INTERVAL_MINUTES` | fallback scheduled sync interval for the budget worker | `5` |
 | `DRY_RUN` | server-wide dry-run fallback | `false` |

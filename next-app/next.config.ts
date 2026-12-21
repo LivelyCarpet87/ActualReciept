@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   // guidance stabilizes for this Next minor.
   cacheComponents: false,
   partialPrefetching: false,
-  allowedDevOrigins: ['10.10.30.130', 'localhost'],
+  allowedDevOrigins: ['localhost'],
   turbopack: {
     root: process.cwd(),
     rules: {
