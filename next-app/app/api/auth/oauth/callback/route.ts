@@ -32,7 +32,7 @@ export async function GET(req: Request) {
     // First account bootstraps the admin role, same rule as password registration.
     user = createUser(identity.email, Math.random().toString(36).slice(2), isFirstUser());
   }
-  const adminGroup = process.env.OIDC_ADMIN_GROUP;
+  const adminGroup = getSystemSetting('oidc_admin_group');
   if (adminGroup && identity.groups.includes(adminGroup) && user.is_admin !== 1) promoteToAdmin(user.id);
 
   const token = newSession(user.id);

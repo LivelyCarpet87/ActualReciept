@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Container, Paper, Title, Text, TextInput, PasswordInput, Button, Stack, Group } from '@mantine/core';
 
-type AuthConfig = { password_login: string; registration_password: string; registration_oidc: string; sso: boolean };
+type AuthConfig = { password_login: string; registration_password: string; registration_oidc: string; oidc_login: string; sso: boolean };
 
 export default function LoginPage() {
   const router = useRouter();

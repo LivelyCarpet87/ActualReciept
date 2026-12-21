@@ -119,7 +119,24 @@ then built-in defaults.
 Runtime system flags (admin-controlled on `/admin`, stored in `system_settings`): `password_login`,
 `registration_password`, `oidc_login`, `registration_oidc`. Password registration/login each 403
 while their flag is off; the login page hides disabled paths via the public `/api/auth/config`.
-Unknown OIDC identities auto-register only while `registration_oidc` is on.
+Unknown OIDC identities auto-register only while `registration_oidc` is on. The OIDC provider config
+itself (issuer, client id, client secret, admin group) is also editable on `/admin`; an env var of the
+same name wins and locks the field (shown read-only in the UI).
+
+### OIDC redirect URL
+
+Register this redirect URI with your identity provider (it must match exactly):
+
+```
+https://<your-host>/api/auth/oauth/callback
+```
+
+The callback URL is derived from the request's `Host` header (or `X-Forwarded-Proto` behind a reverse
+proxy), so it follows whatever hostname the app is served on — no extra configuration. For local
+development use `http://localhost:3000/api/auth/oauth/callback` (or the port you run on); in Docker
+the default published port is 8231, so `http://localhost:8231/api/auth/oauth/callback`. Only the
+authorization-code (confidential client) flow is implemented; the client secret is sent at token
+exchange, and identity comes from the userinfo endpoint's `email` claim.
 
 ## Docker
 

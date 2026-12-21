@@ -54,28 +54,59 @@ const DEFAULTS: Partial<Record<SettingKey, string>> = {
   learning: 'false',
 };
 
-export type SystemSettingKey = 'registration_password' | 'registration_oidc' | 'password_login' | 'oidc_login';
-export const SYSTEM_SETTING_KEYS: SystemSettingKey[] = ['registration_password', 'registration_oidc', 'password_login', 'oidc_login'];
+/** System-wide settings: admin-controlled flags plus the OIDC provider config.
+ *  OIDC keys are *locked* when the corresponding env var is set: the env wins
+ *  and the admin UI shows them read-only (see oidcConfigLocked). */
+export type SystemSettingKey = 'registration_password' | 'registration_oidc' | 'password_login' | 'oidc_login' | 'oidc_issuer' | 'oidc_client_id' | 'oidc_client_secret' | 'oidc_admin_group';
+export const SYSTEM_SETTING_KEYS: SystemSettingKey[] = ['registration_password', 'registration_oidc', 'password_login', 'oidc_login', 'oidc_issuer', 'oidc_client_id', 'oidc_client_secret', 'oidc_admin_group'];
 const SYSTEM_DEFAULTS: Record<SystemSettingKey, string> = {
   registration_password: 'true',
   registration_oidc: 'true',
   password_login: 'true',
   oidc_login: 'true',
+  oidc_issuer: '',
+  oidc_client_id: '',
+  oidc_client_secret: '',
+  oidc_admin_group: '',
 };
 
-/** System-wide flag, admin-controlled; defaults on so fresh installs work. */
+/** Env var that locks each OIDC system setting, if set. A locked value cannot
+ *  be changed from the admin UI; the env value wins at read time. */
+const OIDC_ENV_LOCKS: Partial<Record<SystemSettingKey, string>> = {
+  oidc_issuer: 'OIDC_ISSUER',
+  oidc_client_id: 'OIDC_CLIENT_ID',
+  oidc_client_secret: 'OIDC_CLIENT_SECRET',
+  oidc_admin_group: 'OIDC_ADMIN_GROUP',
+};
+
+/** Keys whose value is forced by an env var (read-only in the admin UI). */
+export function oidcConfigLocked(key: SystemSettingKey): boolean {
+  return !!OIDC_ENV_LOCKS[key] && !!process.env[OIDC_ENV_LOCKS[key]!];
+}
+
+/** System-wide setting, admin-controlled; OIDC keys are env-locked when the
+ *  corresponding env var is set (env wins over the DB row). */
 export function getSystemSetting(key: SystemSettingKey): string {
+  if (oidcConfigLocked(key)) return process.env[OIDC_ENV_LOCKS[key]!]!;
   const row = db.prepare('SELECT value FROM system_settings WHERE key = ?').get(key) as { value: string } | undefined;
   return row?.value ?? SYSTEM_DEFAULTS[key];
 }
 
 export function setSystemSetting(key: SystemSettingKey, value: string): void {
+  if (oidcConfigLocked(key)) throw new Error(`locked by env (${OIDC_ENV_LOCKS[key]})`);
   db.prepare('INSERT INTO system_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
 }
 
+/** All system settings plus which OIDC keys are env-locked (for the UI). */
 export function systemSettings(): Record<SystemSettingKey, string> {
   const out = {} as Record<SystemSettingKey, string>;
   for (const key of SYSTEM_SETTING_KEYS) out[key] = getSystemSetting(key);
+  return out;
+}
+
+export function systemSettingsLocked(): Record<SystemSettingKey, boolean> {
+  const out = {} as Record<SystemSettingKey, boolean>;
+  for (const key of SYSTEM_SETTING_KEYS) out[key] = oidcConfigLocked(key);
   return out;
 }
 

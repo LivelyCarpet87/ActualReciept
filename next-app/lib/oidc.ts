@@ -8,6 +8,7 @@
  */
 import { randomBytes } from 'crypto';
 import { z } from 'zod';
+import { getSystemSetting } from './settings';
 
 export type OidcConfig = { issuer: string; clientId: string; clientSecret: string };
 
@@ -26,10 +27,13 @@ const UserinfoSchema = z.object({
 type Endpoints = z.infer<typeof EndpointsSchema>;
 
 export function oidcConfig(): OidcConfig | null {
-  const issuer = process.env.OIDC_ISSUER?.replace(/\/+$/, '');
-  const clientId = process.env.OIDC_CLIENT_ID;
+  // Env vars lock the provider config when set; otherwise the admin-configured
+  // system settings supply it (see lib/settings.ts OIDC_ENV_LOCKS).
+  const issuer = (process.env.OIDC_ISSUER || getSystemSetting('oidc_issuer'))?.replace(/\/+$/, '');
+  const clientId = process.env.OIDC_CLIENT_ID || getSystemSetting('oidc_client_id');
   if (!issuer || !clientId) return null;
-  return { issuer, clientId, clientSecret: process.env.OIDC_CLIENT_SECRET || '' };
+  const clientSecret = process.env.OIDC_CLIENT_SECRET || getSystemSetting('oidc_client_secret');
+  return { issuer, clientId, clientSecret };
 }
 
 let discovered: Endpoints | null = null;
