@@ -9,7 +9,7 @@
 // package manager is reachable (the build network here blocks apt).
 // A lockfile keeps two launches from double-spawning workers on one DB.
 import { spawn } from 'child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
 const mode = process.argv[2] === 'start' ? 'start' : 'dev';
@@ -20,7 +20,20 @@ const envFile = existsSync(join(cwd, '.env.local')) ? ['--env-file=.env.local'] 
 const PARSE_WORKERS = Math.max(1, parseInt(process.env.PARSE_WORKERS || '1', 10) || 1);
 
 // ---- single-instance lock (data/launch.lock holds the pid) ----
-const lockPath = join(cwd, 'data', 'launch.lock');
+const dataDir = join(cwd, 'data');
+// The data dir is a bind mount in Docker; if it was created by root (docker
+// creates missing bind-mount sources as root:root), the unprivileged node user
+// cannot write here. mkdir is a no-op when it exists and fails loudly with a
+// clear message rather than a bare EACCES deep in the lockfile write.
+try {
+  mkdirSync(dataDir, { recursive: true });
+} catch (e) {
+  console.error(`[launch] cannot create/access data dir ${dataDir}: ${e.code || e}`);
+  console.error('In Docker, chown the host data dir to uid 1000 (the node user):');
+  console.error('  sudo chown -R 1000:1000 next-app/data');
+  process.exit(1);
+}
+const lockPath = join(dataDir, 'launch.lock');
 try {
   const prev = parseInt(readFileSync(lockPath, 'utf8').trim(), 10);
   if (prev && prev !== process.pid) {

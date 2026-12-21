@@ -31,6 +31,11 @@ RUN rm -rf /app/node_modules/next/dist/docs /app/.next/cache
 # No supervisord: this build network blocks apt; scripts/launch.mjs is the
 # supervisor (respawn on crash, single-instance lock) and needs no extra deps.
 # All mutable state (SQLite, uploads, per-user Actual caches) lives under /app/data.
+# Create the data dir owned by the node user (uid 1000) so the first run does
+# not hit EACCES when Docker creates a fresh bind-mount source as root:root.
+# If the host dir pre-exists with other ownership, chown it on the host:
+#   sudo chown -R 1000:1000 next-app/data
+RUN mkdir -p /app/data && chown -R node:node /app/data
 VOLUME ["/app/data"]
 ENV PORT=8231
 EXPOSE 8231

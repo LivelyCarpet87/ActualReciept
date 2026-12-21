@@ -7,6 +7,10 @@ services:
     ports:
       - "${WEB_PORT:-8231}:${APP_PORT:-8231}"
     volumes:
+      # Anonymous volume for /app/data would be created root:root by Docker and
+      # the node user could not write to it. Bind-mount the host dir instead and
+      # chown it to uid 1000 (the node user) once on the host:
+      #   sudo chown -R 1000:1000 data
       - ./data:/app/data
     environment:
       - PARSE_WORKERS
