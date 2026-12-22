@@ -82,15 +82,14 @@ export default function SettingsPage() {
                   <Button variant="light" onClick={() => sendSyncCommand('resync')}>Resync</Button>
                   <Button variant="light" color="red" onClick={() => setConfirmReset(true)}>Reset local from server</Button>
                 </Group>
-                <Group align="flex-end" wrap="wrap">
-                  <NumberInput
-                    label="Scheduled sync interval (minutes; 0 disables)"
-                    value={val('sync_interval_minutes') === '' ? undefined : parseInt(val('sync_interval_minutes'), 10)}
-                    onChange={v => put({ sync_interval_minutes: v === null || v === '' ? '' : String(v) })}
-                    min={0}
-                    className="w-full sm:w-[260px]"
-                  />
-                </Group>
+                <NumberInput
+                  label="Scheduled sync interval (minutes; 0 disables)"
+                  description="The budget worker syncs with the Actual server on this interval."
+                  value={val('sync_interval_minutes') === '' ? undefined : parseInt(val('sync_interval_minutes'), 10)}
+                  onChange={v => put({ sync_interval_minutes: v === null || v === '' ? '' : String(v) })}
+                  min={0}
+                  className="w-full sm:w-[320px]"
+                />
                 <Text size="xs" c="dimmed" className="break-words">Resync reconciles the local cache with the server. Reset discards the local cache and re-downloads from the server, which is authoritative.</Text>
               </Stack>
               <Modal opened={confirmReset} onClose={() => setConfirmReset(false)} title="Reset local cache?">
@@ -106,12 +105,14 @@ export default function SettingsPage() {
               <Text size="xs" c="dimmed" mb="sm" className="break-words">Behavior toggles; the budget worker and parse workers pick changes up on the next job.</Text>
               <Stack gap="sm">
                 <Switch
-                  label="Dry run: validate imports without writing to Actual"
+                  label="Dry run"
+                  description="Validate imports without writing to Actual."
                   checked={val('dry_run') === 'true'}
                   onChange={e => put({ dry_run: e.currentTarget.checked ? 'true' : 'false' })}
                 />
                 <Switch
-                  label="Model learning: let the model remember corrections (aliases + memory notes) across parses"
+                  label="Model learning"
+                  description="Let the model remember corrections (aliases + memory notes) across parses."
                   checked={val('learning') === 'true'}
                   onChange={e => put({ learning: e.currentTarget.checked ? 'true' : 'false' })}
                 />

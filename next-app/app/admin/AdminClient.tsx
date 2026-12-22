@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { Container, Paper, Title, Text, TextInput, PasswordInput, Button, Stack, Group, Table, Badge, Checkbox, Switch } from '@mantine/core';
+import { AppShell, Container, Paper, Title, Text, TextInput, PasswordInput, Button, Stack, Group, Table, Badge, Checkbox, Switch } from '@mantine/core';
 import useSWR from 'swr';
 import { SiteNav } from '@/components/SiteNav';
 
@@ -83,11 +83,12 @@ export default function AdminClient() {
   };
 
   return (
-    <>
+    <AppShell header={{ height: 60 }} padding="md">
       <SiteNav />
-      <Container size={720} py="md">
-        <Stack gap="md">
-          <Title order={2}>Admin</Title>
+      <AppShell.Main>
+        <Container size={720} py="md">
+          <Stack gap="md">
+            <Title order={2}>Admin</Title>
           {values ? (
             <Paper withBorder p="md" className="w-full">
               <Title order={4} mb="sm">Access</Title>
@@ -172,8 +173,9 @@ export default function AdminClient() {
               </Table.Tbody>
             </Table>
           </Paper>
-        </Stack>
-      </Container>
-    </>
+          </Stack>
+        </Container>
+      </AppShell.Main>
+    </AppShell>
   );
 }
