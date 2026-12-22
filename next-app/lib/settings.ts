@@ -57,14 +57,14 @@ const DEFAULTS: Partial<Record<SettingKey, string>> = {
 /** System-wide settings: admin-controlled flags plus the OIDC provider config.
  *  OIDC keys are *locked* when the corresponding env var is set: the env wins
  *  and the admin UI shows them read-only (see oidcConfigLocked). */
-export type SystemSettingKey = 'registration_password' | 'registration_oidc' | 'password_login' | 'oidc_login' | 'oidc_issuer' | 'oidc_client_id' | 'oidc_client_secret' | 'oidc_admin_group';
-export const SYSTEM_SETTING_KEYS: SystemSettingKey[] = ['registration_password', 'registration_oidc', 'password_login', 'oidc_login', 'oidc_issuer', 'oidc_client_id', 'oidc_client_secret', 'oidc_admin_group'];
+export type SystemSettingKey = 'registration_password' | 'registration_oidc' | 'password_login' | 'oidc_login' | 'oidc_discovery_url' | 'oidc_client_id' | 'oidc_client_secret' | 'oidc_admin_group';
+export const SYSTEM_SETTING_KEYS: SystemSettingKey[] = ['registration_password', 'registration_oidc', 'password_login', 'oidc_login', 'oidc_discovery_url', 'oidc_client_id', 'oidc_client_secret', 'oidc_admin_group'];
 const SYSTEM_DEFAULTS: Record<SystemSettingKey, string> = {
   registration_password: 'true',
   registration_oidc: 'true',
   password_login: 'true',
   oidc_login: 'true',
-  oidc_issuer: '',
+  oidc_discovery_url: '',
   oidc_client_id: '',
   oidc_client_secret: '',
   oidc_admin_group: '',
@@ -73,7 +73,7 @@ const SYSTEM_DEFAULTS: Record<SystemSettingKey, string> = {
 /** Env var that locks each OIDC system setting, if set. A locked value cannot
  *  be changed from the admin UI; the env value wins at read time. */
 const OIDC_ENV_LOCKS: Partial<Record<SystemSettingKey, string>> = {
-  oidc_issuer: 'OIDC_ISSUER',
+  oidc_discovery_url: 'OIDC_DISCOVERY_URL',
   oidc_client_id: 'OIDC_CLIENT_ID',
   oidc_client_secret: 'OIDC_CLIENT_SECRET',
   oidc_admin_group: 'OIDC_ADMIN_GROUP',

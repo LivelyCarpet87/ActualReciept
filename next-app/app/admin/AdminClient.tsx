@@ -6,7 +6,7 @@ import { SiteNav } from '@/components/SiteNav';
 
 type UserRow = { id: string; email: string; is_admin: number; created_at: string };
 type SystemFlags = { registration_password: string; registration_oidc: string; password_login: string; oidc_login: string };
-type SystemValues = SystemFlags & { oidc_issuer: string; oidc_client_id: string; oidc_client_secret: string; oidc_admin_group: string };
+type SystemValues = SystemFlags & { oidc_discovery_url: string; oidc_client_id: string; oidc_client_secret: string; oidc_admin_group: string };
 type LockedMap = Record<keyof SystemValues, boolean>;
 
 const fetcher = (url: string) => fetch(url).then(r => r.json());
@@ -19,7 +19,7 @@ const FLAG_LABELS: { key: keyof SystemFlags; label: string; hint: string }[] = [
 ];
 
 const OIDC_FIELDS: { key: keyof SystemValues; label: string; secret?: boolean; hint: string; env?: string }[] = [
-  { key: 'oidc_issuer', label: 'Issuer URL', env: 'OIDC_ISSUER', hint: 'Provider base URL; discovery appends /.well-known/openid-configuration' },
+  { key: 'oidc_discovery_url', label: 'Discovery URL', env: 'OIDC_DISCOVERY_URL', hint: 'Provider OIDC discovery document, e.g. https://idp.example.com/.well-known/openid-configuration' },
   { key: 'oidc_client_id', label: 'Client ID', env: 'OIDC_CLIENT_ID', hint: 'Confidential client id issued by the provider' },
   { key: 'oidc_client_secret', label: 'Client secret', secret: true, env: 'OIDC_CLIENT_SECRET', hint: 'Sent at token exchange; blank for public clients' },
   { key: 'oidc_admin_group', label: 'Admin group claim', env: 'OIDC_ADMIN_GROUP', hint: 'A groups-claim value that grants the admin role on SSO sign-in' },
@@ -134,7 +134,7 @@ export default function AdminClient() {
                     </div>
                   );
                 })}
-                {locked?.oidc_issuer && locked.oidc_client_id ? (
+                {locked?.oidc_discovery_url && locked.oidc_client_id ? (
                   <Text size="xs" c="teal" className="break-words">OIDC sign-in is active; the SSO button appears on /login while the OIDC login flag is on.</Text>
                 ) : null}
               </Stack>

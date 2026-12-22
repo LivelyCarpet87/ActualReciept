@@ -1,16 +1,17 @@
 /**
- * Generic OIDC authorization-code sign-in, dormant unless OIDC_ISSUER and
- * OIDC_CLIENT_ID are set (then /login offers an SSO button). Only the
- * confidential-client flow is implemented: the client secret is sent at token
- * exchange; public clients would need PKCE (out of scope). Identity comes from
- * the userinfo endpoint's `email` claim; accounts are linked to password
- * accounts by email.
+ * Generic OIDC authorization-code sign-in, dormant unless OIDC_DISCOVERY_URL and
+ * OIDC_CLIENT_ID are set (then /login offers an SSO button). The discovery URL
+ * points at the provider's /.well-known/openid-configuration document; all other
+ * endpoints are derived from it. Only the confidential-client flow is implemented:
+ * the client secret is sent at token exchange; public clients would need PKCE
+ * (out of scope). Identity comes from the userinfo endpoint's `email` claim;
+ * accounts are linked to password accounts by email.
  */
 import { randomBytes } from 'crypto';
 import { z } from 'zod';
 import { getSystemSetting } from './settings';
 
-export type OidcConfig = { issuer: string; clientId: string; clientSecret: string };
+export type OidcConfig = { discoveryUrl: string; clientId: string; clientSecret: string };
 
 const EndpointsSchema = z.object({
   authorization_endpoint: z.string(),
@@ -29,11 +30,11 @@ type Endpoints = z.infer<typeof EndpointsSchema>;
 export function oidcConfig(): OidcConfig | null {
   // Env vars lock the provider config when set; otherwise the admin-configured
   // system settings supply it (see lib/settings.ts OIDC_ENV_LOCKS).
-  const issuer = (process.env.OIDC_ISSUER || getSystemSetting('oidc_issuer'))?.replace(/\/+$/, '');
+  const discoveryUrl = (process.env.OIDC_DISCOVERY_URL || getSystemSetting('oidc_discovery_url'))?.trim();
   const clientId = process.env.OIDC_CLIENT_ID || getSystemSetting('oidc_client_id');
-  if (!issuer || !clientId) return null;
+  if (!discoveryUrl || !clientId) return null;
   const clientSecret = process.env.OIDC_CLIENT_SECRET || getSystemSetting('oidc_client_secret');
-  return { issuer, clientId, clientSecret };
+  return { discoveryUrl, clientId, clientSecret };
 }
 
 let discovered: Endpoints | null = null;
@@ -43,7 +44,7 @@ export async function endpoints(): Promise<Endpoints> {
   const cfg = oidcConfig();
   if (!cfg) throw new Error('OAuth not configured');
   if (discovered) return discovered;
-  const res = await fetch(`${cfg.issuer}/.well-known/openid-configuration`);
+  const res = await fetch(cfg.discoveryUrl);
   if (!res.ok) throw new Error(`OIDC discovery failed (${res.status})`);
   discovered = EndpointsSchema.parse(await res.json());
   return discovered;
@@ -82,7 +83,7 @@ export async function exchangeAndIdentify(cfg: OidcConfig, code: string, redirec
   if (!tok.ok) throw new Error(`token exchange failed (${tok.status})`);
   const accessToken = TokenResponseSchema.parse(await tok.json()).access_token;
   if (!accessToken) throw new Error('token response had no access_token');
-  if (!eps.userinfo_endpoint) throw new Error('issuer does not advertise userinfo_endpoint');
+  if (!eps.userinfo_endpoint) throw new Error('discovery document does not advertise userinfo_endpoint');
   const ui = await fetch(eps.userinfo_endpoint, { headers: { Authorization: `Bearer ${accessToken}` } });
   if (!ui.ok) throw new Error(`userinfo failed (${ui.status})`);
   const claims = UserinfoSchema.parse(await ui.json());

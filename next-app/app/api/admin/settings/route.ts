@@ -4,7 +4,7 @@ import { SYSTEM_SETTING_KEYS, oidcConfigLocked, setSystemSetting, systemSettings
 
 /** Admin-controlled system settings: access flags (registration_password,
  *  registration_oidc, password_login, oidc_login) and the OIDC provider config
- *  (oidc_issuer, oidc_client_id, oidc_client_secret, oidc_admin_group).
+ *  (oidc_discovery_url, oidc_client_id, oidc_client_secret, oidc_admin_group).
  *  OIDC keys locked by an env var are read-only: the env value wins. */
 export async function GET(req: Request) {
   if (!requireAdmin(req)) return NextResponse.json({ error: 'Admin only' }, { status: 403 });
@@ -20,7 +20,9 @@ export async function PUT(req: Request) {
   for (const [key, value] of Object.entries(body)) {
     if (!SYSTEM_SETTING_KEYS.includes(key as SystemSettingKey)) continue;
     if (oidcConfigLocked(key as SystemSettingKey)) continue; // env-locked: ignore silently
-    if (key === 'oidc_client_secret') {
+    // Boolean flags store 'true'/'false'; text values (discovery URL, client id,
+    // secret, admin group) store the string as-is.
+    if (key === 'oidc_discovery_url' || key === 'oidc_client_id' || key === 'oidc_client_secret' || key === 'oidc_admin_group') {
       setSystemSetting(key as SystemSettingKey, String(value ?? ''));
       continue;
     }

@@ -113,15 +113,15 @@ then built-in defaults.
 | `MAX_PARSE_ITERATIONS` | cap on the model→harness retry loop per job | `50` |
 | `PARSE_WORKERS` | parse worker count for dev/start/docker | `1` |
 | `ACTUAL_IDLE_EXIT_MINUTES` | idle reaper for per-user budget workers | `10` |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | enable generic OIDC sign-in (dormant unless set) | unset |
+| `OIDC_DISCOVERY_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | enable generic OIDC sign-in (dormant unless set) | unset |
 | `OIDC_ADMIN_GROUP` | a userinfo/id-token `groups` claim value that grants admin | unset |
 
 Runtime system flags (admin-controlled on `/admin`, stored in `system_settings`): `password_login`,
 `registration_password`, `oidc_login`, `registration_oidc`. Password registration/login each 403
 while their flag is off; the login page hides disabled paths via the public `/api/auth/config`.
 Unknown OIDC identities auto-register only while `registration_oidc` is on. The OIDC provider config
-itself (issuer, client id, client secret, admin group) is also editable on `/admin`; an env var of the
-same name wins and locks the field (shown read-only in the UI).
+itself (discovery URL, client id, client secret, admin group) is also editable on `/admin`; an env var
+of the same name wins and locks the field (shown read-only in the UI).
 
 ### OIDC redirect URL
 
@@ -137,6 +137,20 @@ development use `http://localhost:3000/api/auth/oauth/callback` (or the port you
 the default published port is 8231, so `http://localhost:8231/api/auth/oauth/callback`. Only the
 authorization-code (confidential client) flow is implemented; the client secret is sent at token
 exchange, and identity comes from the userinfo endpoint's `email` claim.
+
+### OIDC discovery URL
+
+Set `OIDC_DISCOVERY_URL` (or the "Discovery URL" field on `/admin`) to your provider's OIDC discovery
+document — the URL that returns the provider's `/.well-known/openid-configuration` JSON, e.g.
+
+```
+https://idp.example.com/.well-known/openid-configuration
+```
+
+The app fetches that document once and derives the authorization, token, and userinfo endpoints from
+it; nothing else about the provider needs configuring. When the env var is set it locks the field on
+the `/admin` page (shown read-only); otherwise the field is editable there and stored in
+`system_settings`.
 
 ## Docker
 
